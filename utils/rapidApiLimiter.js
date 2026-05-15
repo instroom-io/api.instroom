@@ -5,6 +5,8 @@
 const Redis = require('ioredis');
 
 const MONTHLY_CAP = parseInt(process.env.RAPIDAPI_MONTHLY_CAP, 10) || 29990;
+const OVERAGE_CAP = parseInt(process.env.RAPIDAPI_OVERAGE_CAP, 10) || 6000;
+const HARD_CAP = MONTHLY_CAP + OVERAGE_CAP;
 const BILLING_CYCLE_DAY = parseInt(process.env.RAPIDAPI_BILLING_DAY, 10) || 16;
 
 let redis;
@@ -89,7 +91,7 @@ async function checkAndIncrement(tag, amount = 1, subtag) {
     const results = await pipe.exec();
 
     const current = parseInt(results[0][1], 10) || 0;
-    if (current + amount > MONTHLY_CAP) {
+    if (current + amount > HARD_CAP) {
       // Rollback the increments
       const rollback = client.pipeline();
       rollback.decrby(key, amount);
@@ -99,9 +101,18 @@ async function checkAndIncrement(tag, amount = 1, subtag) {
 
       const nextReset = new Date(billingCycleStart());
       nextReset.setUTCMonth(nextReset.getUTCMonth() + 1);
-      const err = new Error(`Monthly RapidAPI call limit of ${MONTHLY_CAP} reached. Resets on ${nextReset.toISOString().split('T')[0]}.`);
+      const err = new Error(`Monthly RapidAPI call limit of ${MONTHLY_CAP} (+${OVERAGE_CAP} overage) reached. Resets on ${nextReset.toISOString().split('T')[0]}.`);
       err.status = 429;
       throw err;
+    }
+
+    // Track the portion of this increment that falls into overage (calls beyond MONTHLY_CAP)
+    const overageBefore = Math.max(0, current - MONTHLY_CAP);
+    const overageAfter = Math.max(0, current + amount - MONTHLY_CAP);
+    const overageDelta = overageAfter - overageBefore;
+    if (overageDelta > 0) {
+      await client.incrby(`${key}:overage`, overageDelta);
+      await client.expire(`${key}:overage`, ttl);
     }
 
     // Set TTL on first call of the cycle
@@ -139,10 +150,13 @@ async function getStats() {
     pipe.get(`${key}:instroomApp:hashtags`);
     pipe.get(`${key}:instroomApp:locations`);
     pipe.get(`${key}:instroomApp:posts`);
+    pipe.get(`${key}:overage`);
     const results = await pipe.exec();
 
     const parse = (i) => parseInt(results[i][1], 10) || 0;
     const used = parse(0);
+    const overageUsed = parse(8);
+    const baseUsed = Math.min(used, MONTHLY_CAP);
 
     const start = billingCycleStart();
     const nextReset = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, BILLING_CYCLE_DAY));
@@ -150,7 +164,14 @@ async function getStats() {
     return {
       used,
       cap: MONTHLY_CAP,
-      remaining: Math.max(0, MONTHLY_CAP - used),
+      remaining: Math.max(0, MONTHLY_CAP - baseUsed),
+      hardCap: HARD_CAP,
+      totalRemaining: Math.max(0, HARD_CAP - used),
+      overage: {
+        cap: OVERAGE_CAP,
+        used: overageUsed,
+        remaining: Math.max(0, OVERAGE_CAP - overageUsed),
+      },
       cycleStart: start.toISOString().split('T')[0],
       cycleEnd: nextReset.toISOString().split('T')[0],
       breakdown: {
@@ -166,7 +187,7 @@ async function getStats() {
       }
     };
   } catch {
-    return { used: null, cap: MONTHLY_CAP, remaining: null, breakdown: null, error: 'Redis unavailable' };
+    return { used: null, cap: MONTHLY_CAP, remaining: null, hardCap: HARD_CAP, overage: { cap: OVERAGE_CAP, used: null, remaining: null }, breakdown: null, error: 'Redis unavailable' };
   }
 }
 
