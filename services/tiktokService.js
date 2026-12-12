@@ -13,7 +13,7 @@ function formatK(num) {
  */
 async function getTikTokData(username) {
   const cacheKey = `tiktok:${username}`;
-  const cached = cache.get(cacheKey);
+  const cached = await cache.get(cacheKey);
   if (cached) return cached;
 
   const apiKey = process.env.TIKTOK_ACCESS_TOKEN;
