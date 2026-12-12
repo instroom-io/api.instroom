@@ -12,7 +12,7 @@ const keepAliveAgent = new https.Agent({ keepAlive: true, maxSockets: 10 });
  */
 async function searchUsers(query) {
   const cacheKey = `search_users:${query.toLowerCase()}`;
-  const cached = cache.get(cacheKey);
+  const cached = await cache.get(cacheKey);
   if (cached) return cached;
 
   const rapidApiKey = process.env.RAPIDAPI_KEY;
@@ -44,7 +44,7 @@ async function searchUsers(query) {
  */
 async function getSimilarAccounts(username) {
   const cacheKey = `similar:${username}`;
-  const cached = cache.get(cacheKey);
+  const cached = await cache.get(cacheKey);
   if (cached) return cached;
 
   const rapidApiKey = process.env.RAPIDAPI_KEY;
@@ -76,7 +76,7 @@ async function getSimilarAccounts(username) {
  */
 async function searchHashtags(query) {
   const cacheKey = `search_hashtags:${query.toLowerCase()}`;
-  const cached = cache.get(cacheKey);
+  const cached = await cache.get(cacheKey);
   if (cached) return cached;
 
   const rapidApiKey = process.env.RAPIDAPI_KEY;
@@ -109,7 +109,7 @@ async function searchHashtags(query) {
  */
 async function searchLocationUsers(query) {
   const cacheKey = `location_users:${query.toLowerCase()}`;
-  const cached = cache.get(cacheKey);
+  const cached = await cache.get(cacheKey);
   if (cached) return cached;
 
   const rapidApiKey = process.env.RAPIDAPI_KEY;
@@ -179,7 +179,7 @@ async function searchLocationUsers(query) {
  */
 async function searchPosts(query) {
   const cacheKey = `search_posts:${query.toLowerCase()}`;
-  const cached = cache.get(cacheKey);
+  const cached = await cache.get(cacheKey);
   if (cached) return cached;
 
   const rapidApiKey = process.env.RAPIDAPI_KEY;

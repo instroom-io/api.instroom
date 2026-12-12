@@ -10,6 +10,13 @@ const usernameSchema = Joi.object({
 });
 
 
+/** HTTP status for a service error: its own status, 504 on timeouts, else 502/500. */
+function statusFor(err) {
+  if (err.status) return err.status;
+  if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') return 504;
+  return err.message?.includes('configuration') ? 500 : 502;
+}
+
 /**
  * Controller to handle the request for fetching an Instagram user's profile.
  */
@@ -196,8 +203,14 @@ async function fetchUserOverviewFromRapidAPI(req, res) {
     const overviewData = await instagramService.getFullOverviewFromRapidAPI(username);
     res.status(200).json(overviewData);
   } catch (serviceError) {
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502;
-    res.status(statusCode).json({ message: serviceError.message });
+    const statusCode = statusFor(serviceError);
+    if (statusCode >= 500) {
+      console.error(`v2 lookup failed for ${username}:`, statusCode, serviceError.response?.status ?? '', serviceError.message);
+    }
+    const message = statusCode === 504
+      ? 'Instagram took too long to respond. Please try again.'
+      : serviceError.message;
+    res.status(statusCode).json({ message });
   }
 }
 
