@@ -10,6 +10,7 @@ const instagramRoutes = require('./routes/instagram');
 const tiktokRoutes = require('./routes/tiktok');
 const searchRoutes = require('./routes/search');
 const { getStats } = require('./utils/rapidApiLimiter');
+const { hasValidKey } = require('./utils/accessGate');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -27,6 +28,8 @@ app.use(compression());
 const limiter = rateLimit({
   windowMs: 60 * 1000,
   max: 60,
+  // The app's server calls for many users from few IPs and counts credits itself.
+  skip: hasValidKey,
   standardHeaders: true,
   legacyHeaders: false,
   message: { message: 'Too many requests, please try again later.' }

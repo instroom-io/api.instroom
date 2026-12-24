@@ -2,6 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const instagramController = require('../controllers/instagramController');
+const { requireLookupAccess } = require('../utils/accessGate');
 
 // Route for getting user profile information
 router.get('/:username/user', instagramController.fetchUserProfile);
@@ -22,9 +23,9 @@ router.get('/:username/info', instagramController.fetchUserInfo);
 router.get('/:username/posts', instagramController.fetchUserPosts);
 
 // Route for getting a full user overview (profile + stats + contact/location)
-router.get('/v1/:username/instagram', instagramController.fetchUserOverview);
+router.get('/v1/:username/instagram', requireLookupAccess, instagramController.fetchUserOverview);
 
 // Route for getting a full user overview using only RapidAPI
-router.get('/v2/:username/instagram', instagramController.fetchUserOverviewFromRapidAPI);
+router.get('/v2/:username/instagram', requireLookupAccess, instagramController.fetchUserOverviewFromRapidAPI);
 
 module.exports = router;
