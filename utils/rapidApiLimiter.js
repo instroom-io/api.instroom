@@ -2,31 +2,12 @@
 // Tracks monthly RapidAPI call count in Redis.
 // Blocks requests once the monthly cap is reached.
 
-const Redis = require('ioredis');
+const { getRedis } = require('./redis');
 
 const MONTHLY_CAP = parseInt(process.env.RAPIDAPI_MONTHLY_CAP, 10) || 29990;
 const OVERAGE_CAP = parseInt(process.env.RAPIDAPI_OVERAGE_CAP, 10) || 6000;
 const HARD_CAP = MONTHLY_CAP + OVERAGE_CAP;
 const BILLING_CYCLE_DAY = parseInt(process.env.RAPIDAPI_BILLING_DAY, 10) || 16;
-
-let redis;
-
-function getRedis() {
-  if (!redis) {
-    redis = new Redis({
-      host: process.env.REDIS_HOST || '127.0.0.1',
-      port: parseInt(process.env.REDIS_PORT, 10) || 6379,
-      password: process.env.REDIS_PASSWORD || undefined,
-      lazyConnect: true,
-      enableOfflineQueue: false,
-    });
-
-    redis.on('error', (err) => {
-      console.error('[RapidAPI Limiter] Redis error:', err.message);
-    });
-  }
-  return redis;
-}
 
 /**
  * Returns the start date of the current billing cycle based on BILLING_CYCLE_DAY.
@@ -77,9 +58,10 @@ function secondsUntilEndOfCycle() {
 async function checkAndIncrement(tag, amount = 1, subtag) {
   const client = getRedis();
   const key = monthlyKey();
+  if (!client) return; // no Redis configured: no limit tracking
 
   try {
-    await client.connect().catch(() => {}); // no-op if already connected
+    if (client.status === 'wait') await client.connect().catch(() => {});
 
     // Single pipeline: GET current count + INCRBY + tag INCRBY + subtag INCRBY (1 round trip)
     const ttl = secondsUntilEndOfCycle();
@@ -138,7 +120,8 @@ async function getStats() {
   const key = monthlyKey();
 
   try {
-    await client.connect().catch(() => {});
+    if (!client) throw new Error('Redis not configured');
+    if (client.status === 'wait') await client.connect().catch(() => {});
 
     // Fetch all counters in a single pipeline
     const pipe = client.pipeline();
