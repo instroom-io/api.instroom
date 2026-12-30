@@ -38,7 +38,7 @@ async function fetchUserProfile(req, res) {
   } catch (serviceError) {
     // 4. Handle errors from the service
     // Check the error message to decide the status code
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502; 
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502); 
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
@@ -63,7 +63,7 @@ async function fetchUserMedia(req, res) {
     res.status(200).json(mediaData);
   } catch (serviceError) {
     // 4. Handle errors from the service
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502; 
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502); 
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
@@ -88,7 +88,7 @@ async function fetchUserStats(req, res) {
     res.status(200).json(statsData);
   } catch (serviceError) {
     // 4. Handle errors from the service
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502; 
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502); 
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
@@ -113,7 +113,7 @@ async function fetchUserInfo(req, res) {
     res.status(200).json(infoData);
   } catch (serviceError) {
     // 4. Handle errors from the service
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502; 
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502); 
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
@@ -138,7 +138,7 @@ async function fetchUserPosts(req, res) {
     res.status(200).json(postsData);
   } catch (serviceError) {
     // 4. Handle errors from the service
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502; 
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502); 
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
@@ -163,7 +163,7 @@ async function fetchUserStatsFromRapidAPI(req, res) {
     res.status(200).json(statsData);
   } catch (serviceError) {
     // 4. Handle errors from the service
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502; 
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502); 
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
@@ -183,7 +183,7 @@ async function fetchUserOverview(req, res) {
     const overviewData = await instagramService.getFullOverview(username);
     res.status(200).json(overviewData);
   } catch (serviceError) {
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502;
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502);
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
