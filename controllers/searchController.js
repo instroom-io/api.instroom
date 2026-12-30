@@ -26,7 +26,7 @@ async function searchUsers(req, res) {
     const results = await searchService.searchUsers(query);
     res.status(200).json(results);
   } catch (serviceError) {
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502;
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502);
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
@@ -46,7 +46,7 @@ async function fetchSimilarAccounts(req, res) {
     const results = await searchService.getSimilarAccounts(username);
     res.status(200).json(results);
   } catch (serviceError) {
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502;
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502);
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
@@ -66,7 +66,7 @@ async function searchHashtags(req, res) {
     const results = await searchService.searchHashtags(query);
     res.status(200).json(results);
   } catch (serviceError) {
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502;
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502);
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
@@ -87,7 +87,7 @@ async function searchLocationUsers(req, res) {
     const results = await searchService.searchLocationUsers(query);
     res.status(200).json(results);
   } catch (serviceError) {
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502;
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502);
     res.status(statusCode).json({ message: serviceError.message });
   }
 }
@@ -107,7 +107,7 @@ async function searchPosts(req, res) {
     const results = await searchService.searchPosts(query);
     res.status(200).json(results);
   } catch (serviceError) {
-    const statusCode = serviceError.message.includes('configuration') ? 500 : 502;
+    const statusCode = serviceError.status || (serviceError.message.includes('configuration') ? 500 : 502);
     res.status(statusCode).json({ message: serviceError.message });
   }
 }

@@ -1,11 +1,18 @@
 // utils/rapidApiLimiter.js
 // Tracks monthly RapidAPI call count in Redis.
-// Blocks requests once the monthly cap is reached.
+// Refuses calls that would go past the hard cap:
+//   RAPIDAPI_MONTHLY_CAP   included in the plan, default 30,000
+//   RAPIDAPI_OVERAGE_CAP   paid extra calls allowed on top, default 6,000 (0 = none)
 
-const { getRedis } = require('./redis');
+const { getRedis, readyRedis } = require('./redis');
 
-const MONTHLY_CAP = parseInt(process.env.RAPIDAPI_MONTHLY_CAP, 10) || 29990;
-const OVERAGE_CAP = parseInt(process.env.RAPIDAPI_OVERAGE_CAP, 10) || 6000;
+function envInt(name, fallback) {
+  const value = parseInt(process.env[name], 10);
+  return value >= 0 ? value : fallback;
+}
+
+const MONTHLY_CAP = envInt('RAPIDAPI_MONTHLY_CAP', 30000);
+const OVERAGE_CAP = envInt('RAPIDAPI_OVERAGE_CAP', 6000);
 const HARD_CAP = MONTHLY_CAP + OVERAGE_CAP;
 const BILLING_CYCLE_DAY = parseInt(process.env.RAPIDAPI_BILLING_DAY, 10) || 16;
 
@@ -47,68 +54,53 @@ function secondsUntilEndOfCycle() {
   return Math.ceil((nextReset - now) / 1000);
 }
 
+// Checks the hard cap and adds to every counter in one atomic step, so
+// simultaneous requests (or several instances) can't slip past the cap together.
+// KEYS[1] is the cycle total; the rest are breakdown counters.
+const RESERVE_SCRIPT = `
+local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+if used + tonumber(ARGV[1]) > tonumber(ARGV[2]) then return 0 end
+for _, key in ipairs(KEYS) do
+  redis.call('INCRBY', key, ARGV[1])
+  redis.call('EXPIRE', key, ARGV[3])
+end
+return 1
+`;
+
+function limitError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
 /**
- * Checks if the monthly cap is reached, then increments the counter by `amount`.
- * Throws an error with HTTP 429 status if the cap is exceeded.
- * Falls through silently if Redis is unavailable (fail-open).
+ * Reserves `amount` RapidAPI calls. Call this before every RapidAPI request.
+ * Throws a 429 error if they would take the cycle past HARD_CAP, and a 503 if
+ * the count can't be checked: an uncounted call could be billed past the cap.
  * @param {string} [tag] - Optional tag for per-endpoint tracking (e.g. 'instroomApp', 'instroomExtension')
  * @param {number} [amount=1] - Number of calls to reserve
  * @param {string} [subtag] - Optional subtag for granular breakdown within a tag (e.g. 'users', 'hashtags')
  */
 async function checkAndIncrement(tag, amount = 1, subtag) {
-  const client = getRedis();
   const key = monthlyKey();
-  if (!client) return; // no Redis configured: no limit tracking
+  const keys = [key];
+  if (tag) keys.push(`${key}:${tag}`);
+  if (tag && subtag) keys.push(`${key}:${tag}:${subtag}`);
 
+  let reserved;
   try {
-    if (client.status === 'wait') await client.connect().catch(() => {});
-
-    // Single pipeline: GET current count + INCRBY + tag INCRBY + subtag INCRBY (1 round trip)
-    const ttl = secondsUntilEndOfCycle();
-    const pipe = client.pipeline();
-    pipe.get(key);
-    pipe.incrby(key, amount);
-    if (tag) pipe.incrby(`${key}:${tag}`, amount);
-    if (tag && subtag) pipe.incrby(`${key}:${tag}:${subtag}`, amount);
-    const results = await pipe.exec();
-
-    const current = parseInt(results[0][1], 10) || 0;
-    if (current + amount > HARD_CAP) {
-      // Rollback the increments
-      const rollback = client.pipeline();
-      rollback.decrby(key, amount);
-      if (tag) rollback.decrby(`${key}:${tag}`, amount);
-      if (tag && subtag) rollback.decrby(`${key}:${tag}:${subtag}`, amount);
-      await rollback.exec();
-
-      const nextReset = new Date(billingCycleStart());
-      nextReset.setUTCMonth(nextReset.getUTCMonth() + 1);
-      const err = new Error(`Monthly RapidAPI call limit of ${MONTHLY_CAP} (+${OVERAGE_CAP} overage) reached. Resets on ${nextReset.toISOString().split('T')[0]}.`);
-      err.status = 429;
-      throw err;
-    }
-
-    // Track the portion of this increment that falls into overage (calls beyond MONTHLY_CAP)
-    const overageBefore = Math.max(0, current - MONTHLY_CAP);
-    const overageAfter = Math.max(0, current + amount - MONTHLY_CAP);
-    const overageDelta = overageAfter - overageBefore;
-    if (overageDelta > 0) {
-      await client.incrby(`${key}:overage`, overageDelta);
-      await client.expire(`${key}:overage`, ttl);
-    }
-
-    // Set TTL on first call of the cycle
-    const newCount = parseInt(results[1][1], 10);
-    if (newCount === amount) {
-      const ttlPipe = client.pipeline();
-      ttlPipe.expire(key, ttl);
-      if (tag) ttlPipe.expire(`${key}:${tag}`, ttl);
-      if (tag && subtag) ttlPipe.expire(`${key}:${tag}:${subtag}`, ttl);
-      await ttlPipe.exec();
-    }
+    const client = await readyRedis();
+    if (!client) throw new Error('Redis is not configured or not reachable');
+    reserved = await client.eval(RESERVE_SCRIPT, keys.length, ...keys, amount, HARD_CAP, secondsUntilEndOfCycle());
   } catch (err) {
-    if (err.status === 429) throw err;
-    console.warn('[RapidAPI Limiter] Redis unavailable, skipping limit check:', err.message);
+    console.error('[RapidAPI Limiter] Cannot check usage, refusing the call:', err.message);
+    throw limitError(503, 'Lookups are temporarily unavailable. Please try again shortly.');
+  }
+
+  if (!reserved) {
+    const nextReset = billingCycleStart();
+    nextReset.setUTCMonth(nextReset.getUTCMonth() + 1);
+    throw limitError(429, `Monthly RapidAPI limit of ${HARD_CAP} calls reached. Resets on ${nextReset.toISOString().split('T')[0]}.`);
   }
 }
 
@@ -133,12 +125,11 @@ async function getStats() {
     pipe.get(`${key}:instroomApp:hashtags`);
     pipe.get(`${key}:instroomApp:locations`);
     pipe.get(`${key}:instroomApp:posts`);
-    pipe.get(`${key}:overage`);
     const results = await pipe.exec();
 
     const parse = (i) => parseInt(results[i][1], 10) || 0;
     const used = parse(0);
-    const overageUsed = parse(8);
+    const overageUsed = Math.max(0, used - MONTHLY_CAP);
     const baseUsed = Math.min(used, MONTHLY_CAP);
 
     const start = billingCycleStart();

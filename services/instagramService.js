@@ -163,6 +163,7 @@ async function getUserInfoFromRapidAPI(username) {
 
     if (!country) {
       try {
+        await checkAndIncrement('instroomExtension'); // a billed call too
         const aboutResponse = await axios.get(`${baseURL}/v1/info_about`, { headers, params, timeout: 10000 });
         if (aboutResponse.data?.data?.country) {
           country = aboutResponse.data.data.country;
