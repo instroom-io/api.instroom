@@ -10,7 +10,7 @@ const instagramRoutes = require('./routes/instagram');
 const tiktokRoutes = require('./routes/tiktok');
 const searchRoutes = require('./routes/search');
 const { getStats } = require('./utils/rapidApiLimiter');
-const { hasValidKey } = require('./utils/accessGate');
+const { hasValidKey, requireAccess } = require('./utils/accessGate');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -35,6 +35,9 @@ const limiter = rateLimit({
   message: { message: 'Too many requests, please try again later.' }
 });
 app.use(limiter);
+
+// Every route, so a new one can't be left open by accident
+app.use(requireAccess);
 
 // Parse JSON bodies
 app.use(express.json());
