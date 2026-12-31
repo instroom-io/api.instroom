@@ -1,21 +1,15 @@
 // utils/accessGate.js
-// Who may call the profile lookup routes.
+// Only the Instroom app's server may call this API. It counts credits and the
+// budget before calling here.
 //
-//   INSTROOM_API_KEY      shared with the Instroom app's server, which counts
-//                         extension credits before calling here
-//   LOOKUP_REQUIRE_KEY    "true" = refuse callers without the key, except
-//                         browsers on LOOKUP_ALLOWED_ORIGINS
-//   LOOKUP_ALLOWED_ORIGINS  the Instroom web app's own origins (comma-separated);
-//                         its influencer list still calls this API directly
+//   INSTROOM_API_KEY      shared with the app's server, which sends it as x-instroom-key
+//   LOOKUP_REQUIRE_KEY    "true" = refuse everyone without the key
 //
-// Leave LOOKUP_REQUIRE_KEY off until users have the extension version that goes
-// through the app (1.5+): older versions call this API directly.
-// An Origin header can be faked outside a browser, so this stops the old
-// extension and casual use, not a determined scraper.
+// Turn LOOKUP_REQUIRE_KEY on once INSTROOM_API_KEY is the same here and in the
+// app. Extension versions before 1.5 call this API directly and stop working.
+// Web origins get no exception: anyone can send an Origin header.
 
 const crypto = require('crypto');
-
-const DEFAULT_ORIGINS = 'https://instroom.io,https://www.instroom.io,https://staging-instroom.vercel.app';
 
 const digest = (value) => crypto.createHash('sha256').update(value).digest();
 
@@ -27,14 +21,12 @@ function hasValidKey(req) {
   return crypto.timingSafeEqual(digest(given), digest(expected));
 }
 
-function isAllowedOrigin(req) {
-  const allowed = (process.env.LOOKUP_ALLOWED_ORIGINS || DEFAULT_ORIGINS).split(',').map((o) => o.trim());
-  return allowed.includes(req.get('origin'));
-}
+// Totals only, no profiles and nothing paid. The app reads it without the key.
+const OPEN_PATHS = ['/api/usage'];
 
-function requireLookupAccess(req, res, next) {
-  if (process.env.LOOKUP_REQUIRE_KEY !== 'true' || hasValidKey(req) || isAllowedOrigin(req)) return next();
+function requireAccess(req, res, next) {
+  if (process.env.LOOKUP_REQUIRE_KEY !== 'true' || OPEN_PATHS.includes(req.path) || hasValidKey(req)) return next();
   res.status(403).json({ message: 'Please update the Instroom extension to keep checking profiles.' });
 }
 
-module.exports = { hasValidKey, requireLookupAccess };
+module.exports = { hasValidKey, requireAccess };
